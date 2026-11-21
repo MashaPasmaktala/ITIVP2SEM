@@ -3,3 +3,7 @@ package-lock.json
 .DS_Store
 *.log
 .env
+
+# Отчёты (PDF/DOCX) сдаются в СЭО, в репозиторий не кладём
+*.pdf
+*.docx

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { X, Check } from 'lucide-react';
 import { toLocalInput } from '../utils';
 
 const EMPTY = {
@@ -53,32 +54,46 @@ export default function TripForm({ trip, onSubmit, onCancel }) {
 
   return (
     <form className="trip-form card" onSubmit={handleSubmit}>
-      <h2>{trip ? '✏️ Редактировать поездку' : '➕ Опубликовать поездку'}</h2>
-      <div className="form-grid">
-        <label>Откуда<input name="from" placeholder="Минск" value={form.from} onChange={handleChange} required /></label>
-        <label>Куда<input name="to" placeholder="Брест" value={form.to} onChange={handleChange} required /></label>
-        <label>Отправление<input type="datetime-local" name="departureAt" value={form.departureAt} onChange={handleChange} required /></label>
-        <label>Цена за место, BYN<input type="number" name="price" min="0" value={form.price} onChange={handleChange} required /></label>
-        <label>Мест для пассажиров<input type="number" name="seatsTotal" min="1" max="8" value={form.seatsTotal} onChange={handleChange} required /></label>
-        <label>Остановки (через запятую)<input name="stops" placeholder="Барановичи, Ивацевичи" value={form.stops} onChange={handleChange} /></label>
-        <label className="span-2">Теги (через запятую)<input name="tags" placeholder="комфорт, утро" value={form.tags} onChange={handleChange} /></label>
-        <label className="span-2">Комментарий<textarea name="description" rows="2" placeholder="Где встречаемся, условия..." value={form.description} onChange={handleChange} /></label>
+      <div className="card-head">
+        <h2>{trip ? 'Редактирование поездки' : 'Новая поездка'}</h2>
+        {onCancel && (
+          <button type="button" className="icon-btn" onClick={onCancel} aria-label="Закрыть">
+            <X size={18} />
+          </button>
+        )}
       </div>
-      <div className="checks">
+      <div className="form-grid">
+        <label className="field">Откуда<input name="from" placeholder="Минск" value={form.from} onChange={handleChange} required /></label>
+        <label className="field">Куда<input name="to" placeholder="Брест" value={form.to} onChange={handleChange} required /></label>
+        <label className="field">Отправление<input type="datetime-local" name="departureAt" value={form.departureAt} onChange={handleChange} required /></label>
+        <label className="field">Цена за место, BYN<input type="number" name="price" min="0" value={form.price} onChange={handleChange} required /></label>
+        <label className="field">Мест для пассажиров<input type="number" name="seatsTotal" min="1" max="8" value={form.seatsTotal} onChange={handleChange} required /></label>
+        <label className="field">Остановки<input name="stops" placeholder="Барановичи, Ивацевичи" value={form.stops} onChange={handleChange} /><small>через запятую</small></label>
+        <label className="field span-2">Теги<input name="tags" placeholder="комфорт, утро" value={form.tags} onChange={handleChange} /><small>через запятую — по ним работает поиск</small></label>
+        <label className="field span-2">Комментарий<textarea name="description" rows="2" placeholder="Где встречаемся, условия…" value={form.description} onChange={handleChange} /></label>
+      </div>
+      <div className="field-label">Условия поездки</div>
+      <div className="toggle-chips">
         {[
           ['smoking', 'Можно курить'],
           ['pets', 'Можно с животными'],
-          ['luggage', 'Есть место для багажа'],
+          ['luggage', 'Место для багажа'],
           ['music', 'Музыка'],
         ].map(([key, label]) => (
-          <label key={key} className="check">
-            <input type="checkbox" checked={form.options[key]} onChange={() => toggleOption(key)} /> {label}
-          </label>
+          <button
+            type="button"
+            key={key}
+            className={`toggle-chip ${form.options[key] ? 'on' : ''}`}
+            onClick={() => toggleOption(key)}
+            aria-pressed={form.options[key]}
+          >
+            {form.options[key] && <Check size={14} />} {label}
+          </button>
         ))}
       </div>
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary">{trip ? 'Сохранить' : 'Опубликовать'}</button>
-        {onCancel && <button type="button" className="btn btn-ghost" onClick={onCancel}>Отмена</button>}
+        <button type="submit" className="btn btn-primary">{trip ? 'Сохранить изменения' : 'Опубликовать'}</button>
+        {onCancel && <button type="button" className="btn btn-secondary" onClick={onCancel}>Отмена</button>}
       </div>
     </form>
   );

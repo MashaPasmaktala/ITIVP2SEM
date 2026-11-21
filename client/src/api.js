@@ -49,3 +49,11 @@ export const getAdminUsers = (params) => api.get('/admin/users', { params });
 export const setUserRole = (id, role) => api.patch(`/admin/users/${id}/role`, { role });
 export const setUserBlocked = (id, isBlocked) => api.patch(`/admin/users/${id}/block`, { isBlocked });
 export const deleteUser = (id) => api.delete(`/admin/users/${id}`);
+
+// --- Лаба 7: уведомления и чаты ---
+export const getNotifications = () => api.get('/notifications');
+export const readAllNotifications = () => api.patch('/notifications/read-all');
+export const readNotification = (id) => api.patch(`/notifications/${id}/read`);
+export const clearNotifications = () => api.delete('/notifications');
+export const getChats = () => api.get('/chats');
+export const getChatUnread = () => api.get('/chats/unread-count');

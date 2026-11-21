@@ -1,5 +1,5 @@
 // Заполнение базы тестовыми данными: npm run seed
-// ВНИМАНИЕ: перед заполнением коллекции users, trips и bookings очищаются!
+// ВНИМАНИЕ: перед заполнением коллекции users, trips, bookings, messages и notifications очищаются!
 require('dotenv').config();
 const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
@@ -7,6 +7,8 @@ const connectDB = require('../db');
 const User = require('../models/User');
 const Trip = require('../models/Trip');
 const Booking = require('../models/Booking');
+const Message = require('../models/Message');
+const Notification = require('../models/Notification');
 
 const PASSWORD = '123456';
 
@@ -22,8 +24,9 @@ async function seed() {
   await connectDB();
 
   console.log('🧹 Очищаю коллекции...');
-  await Promise.all([User.deleteMany({}), Trip.deleteMany({}), Booking.deleteMany({})]);
-  await Promise.all([User.syncIndexes(), Trip.syncIndexes(), Booking.syncIndexes()]); // создаём индексы
+  const models = [User, Trip, Booking, Message, Notification];
+  await Promise.all(models.map((m) => m.deleteMany({})));
+  await Promise.all(models.map((m) => m.syncIndexes())); // создаём индексы
 
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
@@ -149,6 +152,41 @@ async function seed() {
     doc.recalcRating();
     await doc.save();
   }
+
+  console.log('💬 Добавляю переписку в чатах поездок...');
+  const minutesAgo = (m) => new Date(Date.now() - m * 60 * 1000);
+  const chat = [
+    // Минск → Брест (Иван, пассажиры Анна и Олег)
+    [t1, anna, 'Здравствуйте! А где точно встречаемся у Партизанской?', 180],
+    [t1, ivan, 'Добрый день! У выхода №2, серый Passat, номер 1234 AB-7.', 175],
+    [t1, oleg, 'Можно я возьму небольшой чемодан?', 90],
+    [t1, ivan, 'Конечно, багажник свободный 👍', 85],
+    // Брест → Минск (Мария, пассажир Катя)
+    [t2, kate, 'Мария, заберёте меня с вокзала?', 60],
+    [t2, maria, 'Да, буду ждать у центрального входа в 16:50.', 55],
+    // Минск → Гродно (Иван, пассажир Анна)
+    [t3, ivan, 'Выезжаем ровно в 7:00, не опаздывайте 🙂', 30],
+  ];
+  await Message.insertMany(
+    chat.map(([trip, sender, text, ago]) => ({
+      trip: trip._id,
+      sender: sender._id,
+      senderName: sender.profile.name,
+      senderRole: sender.role,
+      text,
+      readBy: [sender._id],
+      createdAt: minutesAgo(ago),
+      updatedAt: minutesAgo(ago),
+    }))
+  );
+
+  console.log('🔔 Добавляю уведомления...');
+  await Notification.insertMany([
+    { user: ivan._id, type: 'booking', title: 'Новая бронь 🎉', text: 'Анна забронировала 1 место · Минск → Брест', link: `/trips/${t1._id}`, createdAt: minutesAgo(200) },
+    { user: ivan._id, type: 'booking', title: 'Новая бронь 🎉', text: 'Олег забронировал 1 место · Минск → Брест', link: `/trips/${t1._id}`, createdAt: minutesAgo(120) },
+    { user: maria._id, type: 'booking', title: 'Новая бронь 🎉', text: 'Катя забронировала 2 места · Брест → Минск', link: `/trips/${t2._id}`, createdAt: minutesAgo(70) },
+    { user: anna._id, type: 'trip-complete', title: 'Как прошла поездка?', text: 'Поездка Минск → Гомель завершена. Оцените водителя!', link: `/trips/${p3._id}#reviews`, createdAt: minutesAgo(600), read: true },
+  ]);
 
   console.log('\n✅ Готово! Тестовые аккаунты (пароль у всех: 123456):');
   console.table([

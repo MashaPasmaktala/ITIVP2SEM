@@ -4,6 +4,10 @@ const Trip = require('../models/Trip');
 const Booking = require('../models/Booking');
 const { isAdmin } = require('../middleware/auth');
 const { httpError, isValidId } = require('../utils/http');
+const Message = require('../models/Message');
+const Notification = require('../models/Notification');
+const notify = require('../services/notify');
+const { disconnectUser, emitToUser } = require('../socket');
 
 const router = express.Router();
 
@@ -109,6 +113,16 @@ router.patch('/users/:id/role', async (req, res) => {
   const user = await loadOtherUser(req);
   user.role = role;
   await user.save();
+
+  // Лаба 7: пользователь сразу узнаёт о новой роли, его клиент перечитает /auth/me
+  await notify(user._id, {
+    type: 'role',
+    title: 'Ваша роль изменена',
+    text: `Администратор назначил вам роль «${{ user: 'Пассажир', driver: 'Водитель', admin: 'Администратор' }[role]}»`,
+    link: '/profile',
+  });
+  emitToUser(user._id, 'auth:changed', { role });
+  disconnectUser(user._id); // переподключится уже с новой ролью (и новыми комнатами)
   res.json(user);
 });
 
@@ -117,6 +131,12 @@ router.patch('/users/:id/block', async (req, res) => {
   const user = await loadOtherUser(req);
   user.isBlocked = req.body?.isBlocked !== undefined ? !!req.body.isBlocked : !user.isBlocked;
   await user.save();
+
+  // Лаба 7: заблокированного выкидываем из всех чатов прямо сейчас
+  if (user.isBlocked) {
+    emitToUser(user._id, 'auth:changed', { blocked: true });
+    disconnectUser(user._id);
+  }
   res.json(user);
 });
 
@@ -136,7 +156,11 @@ router.delete('/users/:id', async (req, res) => {
   const trips = await Trip.find({ driver: user._id }).select('_id');
   const tripIds = trips.map((t) => t._id);
   await Booking.deleteMany({ trip: { $in: tripIds } });
+  await Message.deleteMany({ trip: { $in: tripIds } });
   await Trip.deleteMany({ _id: { $in: tripIds } });
+
+  await Notification.deleteMany({ user: user._id });
+  disconnectUser(user._id);
 
   // 3. Сам пользователь
   await User.findByIdAndDelete(user._id);

@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Попутчик (BlaBlaCar) — Лаба 6 MongoDB",
+    "name": "Попутчик (BlaBlaCar) — Лабы 6–7 (MongoDB + Socket.IO)",
     "description": "Запросы к API. Порядок: папка «1. Авторизация» → «2. CRUD поездок» → остальные. Токены и id сохраняются в переменные коллекции автоматически.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -970,7 +970,130 @@
       ]
     },
     {
-      "name": "6. Удаление",
+      "name": "6. Лаба 7 — уведомления и чаты (REST)",
+      "description": "Сам чат работает через Socket.IO (события chat:*). Эти REST-запросы показывают, что история сообщений и уведомления сохраняются в MongoDB. Для Socket.IO в Postman: New → Socket.IO, адрес http://localhost:3000, в Handshake → Auth: {\"token\": \"<JWT>\"}.",
+      "item": [
+        {
+          "name": "GET мои уведомления",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications"
+              ]
+            },
+            "description": "Последние 30 уведомлений водителя + число непрочитанных"
+          }
+        },
+        {
+          "name": "PATCH прочитать все уведомления",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "read-all"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET мои чаты (aggregation: последнее сообщение + непрочитанные)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chats"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET число непрочитанных сообщений",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chats/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chats",
+                "unread-count"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET история чата поездки (водитель)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/chats/{{tripId}}/messages?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "chats",
+                "{{tripId}}",
+                "messages"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "История сообщений из коллекции messages (сортировка по createdAt)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Удаление (в конце)",
       "item": [
         {
           "name": "DELETE поездку (findByIdAndDelete + каскад)",

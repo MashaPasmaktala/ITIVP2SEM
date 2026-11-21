@@ -28,7 +28,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  if (loading) return <div className="loading">Проверка авторизации...</div>;
+  // Пока проверяем cookie — показываем заставку (как в больших приложениях)
+  if (loading)
+    return (
+      <div className="splash">
+        <span className="brand-mark brand-mark-lg" />
+      </div>
+    );
 
   return <AuthContext.Provider value={{ user, setUser, refreshUser, logout }}>{children}</AuthContext.Provider>;
 };

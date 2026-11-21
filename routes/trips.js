@@ -3,6 +3,8 @@ const Trip = require('../models/Trip');
 const Booking = require('../models/Booking');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { httpError, isValidId, pick } = require('../utils/http');
+const notify = require('../services/notify');
+const { broadcast, kickFromChat } = require('../socket');
 
 const router = express.Router();
 
@@ -23,6 +25,28 @@ async function findTripOr404(id) {
 // Может ли пользователь управлять поездкой (админ или водитель этой поездки)
 const canManage = (user, trip) =>
   !!user && (user.role === 'admin' || (trip.driver && String(trip.driver._id || trip.driver) === user.id));
+
+// «Минск → Брест, пн, 16 нояб., 08:30» — для текста уведомлений
+const routeText = (trip) =>
+  `${trip.from} → ${trip.to}, ${new Date(trip.departureAt).toLocaleString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: process.env.TZ || 'Europe/Minsk',
+  })}`;
+
+// «1 место», «2 места», «5 мест»
+const seatsText = (n) => {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return `${n} место`;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return `${n} места`;
+  return `${n} мест`;
+};
+
+// Лаба 7: всем подключённым — новое число свободных мест (карточки обновятся без перезагрузки)
+const broadcastSeats = (trip) => broadcast('trip:seats', { id: String(trip._id), seats: trip.seats, status: trip.status });
 
 // Привести stops из тела запроса к нужному виду
 const normalizeStops = (stops) =>
@@ -143,8 +167,17 @@ router.patch('/my-bookings/:bookingId', requireAuth, async (req, res) => {
   const trip = await Trip.findOneAndUpdate(condition, { $inc: { seats: -diff } }, { returnDocument: 'after' });
   if (!trip) return res.status(400).json({ error: 'Недостаточно свободных мест или поездка уже недоступна' });
 
+  const oldSeats = booking.seats;
   booking.seats = newSeats;
   await booking.save();
+
+  broadcastSeats(trip);
+  await notify(trip.driver, {
+    type: 'booking',
+    title: 'Бронь изменена',
+    text: `${req.user.name}: ${oldSeats} → ${seatsText(newSeats)} · ${routeText(trip)}`,
+    link: `/trips/${trip.id}`,
+  });
   res.json({ message: 'Бронь обновлена', booking, seatsLeft: trip.seats });
 });
 
@@ -160,8 +193,22 @@ router.delete('/my-bookings/:bookingId', requireAuth, async (req, res) => {
   await booking.save();
 
   // Возвращаем места поездке (если она ещё не завершена)
-  await Trip.updateOne({ _id: booking.trip, status: 'scheduled' }, { $inc: { seats: booking.seats } });
+  const trip = await Trip.findOneAndUpdate(
+    { _id: booking.trip, status: 'scheduled' },
+    { $inc: { seats: booking.seats } },
+    { returnDocument: 'after' }
+  );
 
+  if (trip) {
+    broadcastSeats(trip);
+    await notify(trip.driver, {
+      type: 'booking-cancel',
+      title: 'Пассажир отменил бронь',
+      text: `${req.user.name} отменил(а) бронь на ${seatsText(booking.seats)} · ${routeText(trip)}`,
+      link: `/trips/${trip.id}`,
+    });
+  }
+  kickFromChat(req.user.id, booking.trip); // без брони — без доступа к чату поездки
   res.json({ message: 'Бронь отменена', booking });
 });
 
@@ -245,6 +292,7 @@ router.post('/', requireRole('driver', 'admin'), async (req, res) => {
   });
 
   await trip.populate('driver', DRIVER_FIELDS);
+  broadcast('trip:created', { id: trip.id, from: trip.from, to: trip.to, departureAt: trip.departureAt, createdBy: req.user.id });
   res.status(201).json(trip);
 });
 
@@ -284,6 +332,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     'driver',
     DRIVER_FIELDS
   );
+  broadcast('trip:updated', updated.toJSON());
   res.json(updated);
 });
 
@@ -294,8 +343,19 @@ router.delete('/:id', requireAuth, async (req, res) => {
   const trip = await findTripOr404(req.params.id);
   if (!canManage(req.user, trip)) return res.status(403).json({ error: 'Это не ваша поездка' });
 
+  // Пассажиров предупреждаем до удаления (потом броней уже не будет)
+  const passengers = await Booking.distinct('user', { trip: trip._id, status: 'active' });
+
   // findByIdAndDelete возвращает удалённый документ
   const deleted = await Trip.findByIdAndDelete(trip._id);
+
+  broadcast('trip:deleted', { id: String(trip._id) });
+  await notify(passengers, {
+    type: 'trip-cancel',
+    title: 'Поездка удалена',
+    text: `Водитель удалил поездку ${routeText(trip)}. Ваша бронь аннулирована.`,
+    link: '/my-bookings',
+  });
   res.json({ message: 'Поездка удалена', deleted });
 });
 
@@ -309,6 +369,8 @@ router.patch('/:id/status', requireAuth, async (req, res) => {
   const trip = await findTripOr404(req.params.id);
   if (!canManage(req.user, trip)) return res.status(403).json({ error: 'Это не ваша поездка' });
 
+  const passengers = await Booking.distinct('user', { trip: trip._id, status: 'active' });
+
   trip.status = status;
   if (status === 'cancelled') {
     // При отмене поездки отменяем все активные брони и освобождаем места
@@ -316,6 +378,25 @@ router.patch('/:id/status', requireAuth, async (req, res) => {
     trip.seats = trip.seatsTotal;
   }
   await trip.save();
+
+  // Лаба 7: живое обновление + уведомления пассажирам
+  broadcast('trip:updated', { id: trip.id, status: trip.status, seats: trip.seats });
+  if (status === 'cancelled') {
+    await notify(passengers, {
+      type: 'trip-cancel',
+      title: 'Поездка отменена',
+      text: `Водитель отменил поездку ${routeText(trip)}`,
+      link: `/trips/${trip.id}`,
+    });
+    passengers.forEach((p) => kickFromChat(p, trip._id));
+  } else if (status === 'completed') {
+    await notify(passengers, {
+      type: 'trip-complete',
+      title: 'Как прошла поездка?',
+      text: `Поездка ${trip.from} → ${trip.to} завершена. Оцените водителя!`,
+      link: `/trips/${trip.id}#reviews`,
+    });
+  }
   res.json(trip);
 });
 
@@ -376,6 +457,13 @@ router.post('/:id/reviews', requireAuth, async (req, res) => {
   trip.reviews.push({ author: req.user.id, authorName: req.user.name, rating, comment });
   trip.recalcRating();
   await trip.save();
+
+  await notify(trip.driver, {
+    type: 'review',
+    title: `Новый отзыв: ${'★'.repeat(rating)}`,
+    text: `${req.user.name} о поездке ${trip.from} → ${trip.to}${comment ? `: «${comment.slice(0, 80)}»` : ''}`,
+    link: `/trips/${trip.id}#reviews`,
+  });
 
   res.status(201).json(trip.reviews[trip.reviews.length - 1]);
 });
@@ -464,6 +552,15 @@ router.post('/:id/book', requireRole('user', 'driver'), async (req, res) => {
   if (!updatedTrip) return res.status(400).json({ error: 'Недостаточно свободных мест' });
 
   const booking = await Booking.create({ user: req.user.id, trip: trip._id, seats });
+
+  // Лаба 7: всем — новое число мест, водителю — личное уведомление
+  broadcastSeats(updatedTrip);
+  await notify(updatedTrip.driver, {
+    type: 'booking',
+    title: 'Новая бронь 🎉',
+    text: `${req.user.name} забронировал(а) ${seatsText(seats)} · ${routeText(updatedTrip)}`,
+    link: `/trips/${updatedTrip.id}`,
+  });
   res.status(201).json({ message: 'Места забронированы', booking, trip: updatedTrip });
 });
 

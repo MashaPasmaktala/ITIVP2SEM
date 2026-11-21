@@ -46,9 +46,40 @@ export const STATUS_LABELS = {
 
 export const ROLE_LABELS = { user: 'Пассажир', driver: 'Водитель', admin: 'Админ' };
 
+// Опции поездки: [текст «да», текст «нет»]
 export const OPTION_LABELS = {
-  smoking: ['🚬 Можно курить', '🚭 Не курить'],
-  pets: ['🐾 Можно с животными', '🚫🐾 Без животных'],
-  luggage: ['🧳 Есть место для багажа', '🎒 Только ручная кладь'],
-  music: ['🎵 Музыка в дороге', '🤫 Тишина'],
+  smoking: ['Можно курить', 'Не курить'],
+  pets: ['Можно с животными', 'Без животных'],
+  luggage: ['Место для багажа', 'Только ручная кладь'],
+  music: ['Музыка в дороге', 'Тишина в салоне'],
+};
+
+// «только что», «5 мин назад», «вчера в 18:30», «12 нояб.»
+export const timeAgo = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  const diff = (Date.now() - date) / 1000;
+  if (diff < 60) return 'только что';
+  if (diff < 3600) return `${Math.floor(diff / 60)} мин назад`;
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return formatTime(date);
+  if (date.toDateString() === yesterday.toDateString()) return `вчера, ${formatTime(date)}`;
+  return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+};
+
+// «Сегодня», «Завтра», «пн, 16 ноября»
+export const dayLabel = (value) => {
+  const date = new Date(value);
+  const today = new Date();
+  const diffDays = Math.round(
+    (new Date(date.getFullYear(), date.getMonth(), date.getDate()) - new Date(today.getFullYear(), today.getMonth(), today.getDate())) /
+      86400000
+  );
+  if (diffDays === 0) return 'Сегодня';
+  if (diffDays === 1) return 'Завтра';
+  if (diffDays === -1) return 'Вчера';
+  const text = date.toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' });
+  return text[0].toUpperCase() + text.slice(1); // «Пн, 23 ноября»
 };

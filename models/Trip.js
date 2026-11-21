@@ -89,12 +89,13 @@ tripSchema.statics.driverRating = async function (driverId) {
     : { avgRating: 0, reviewsCount: 0 };
 };
 
-// Каскадное удаление: при удалении поездки удаляются все её брони.
+// Каскадное удаление: при удалении поездки удаляются все её брони и сообщения чата.
 // Срабатывает на Trip.findByIdAndDelete() / findOneAndDelete().
 tripSchema.pre('findOneAndDelete', async function () {
   const trip = await this.model.findOne(this.getFilter()).select('_id');
   if (trip) {
     await mongoose.model('Booking').deleteMany({ trip: trip._id });
+    await mongoose.models.Message?.deleteMany({ trip: trip._id }); // чат поездки (лаба 7)
   }
 });
 

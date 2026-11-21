@@ -168,3 +168,25 @@ Authorization: Bearer {{adminToken}}
 ### DELETE поездку (findByIdAndDelete вернёт удалённый документ; брони удалятся каскадно)
 DELETE {{baseUrl}}/trips/{{tripId}}
 Authorization: Bearer {{driverToken}}
+
+### ───────── ЛАБА 7: УВЕДОМЛЕНИЯ И ЧАТЫ (REST-часть) ─────────
+### Сам чат работает через Socket.IO — см. README, раздел «Лаба 7».
+
+### Мои уведомления (сохраняются в MongoDB и приходят через сокет)
+GET {{baseUrl}}/notifications
+Authorization: Bearer {{driverToken}}
+
+### Прочитать все уведомления
+PATCH {{baseUrl}}/notifications/read-all
+Authorization: Bearer {{driverToken}}
+
+### Мои чаты: последнее сообщение + непрочитанные (aggregation)
+GET {{baseUrl}}/chats
+Authorization: Bearer {{driverToken}}
+
+### Количество непрочитанных сообщений
+GET {{baseUrl}}/chats/unread-count
+Authorization: Bearer {{driverToken}}
+
+### Проверка здоровья сервера (пригодится в лабе 8 для Docker healthcheck)
+GET {{baseUrl}}/health
