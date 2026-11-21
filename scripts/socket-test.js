@@ -143,7 +143,7 @@ const emitAck = (s, ev, ...args) => new Promise((res) => s.timeout(3000).emit(ev
   // disconnect → presence:leave
   admin.events = [];
   ivan.disconnect();
-  await sleep(200);
+  await sleep(3500); // сервер ждёт 3 с (период ожидания), прежде чем объявить «вышел из сети»
   ok(admin.events.some(([e, d]) => e === 'presence:leave' && d.name === 'Иван'), 'presence:leave Иван');
 
   [guest, admin, kate, anna].forEach((s) => s.disconnect());

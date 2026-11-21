@@ -46,6 +46,10 @@ const RATE_LIMIT = { count: 5, windowMs: 5000 }; // не больше 5 сооб
 let io = null;
 const online = new Map(); // userId -> { id, name, role, sockets, since }
 let guests = 0;
+// Период ожидания перед «вышел из сети»: при перезагрузке страницы сокет на долю секунды
+// отключается и сразу подключается снова — не нужно показывать всем «вышел / в сети».
+const LEAVE_GRACE_MS = 3000;
+const leaveTimers = new Map(); // userId -> таймер отложенного presence:leave
 
 const rooms = {
   user: (id) => `user:${id}`,
@@ -172,11 +176,15 @@ function onConnection(socket) {
     socket.join(rooms.user(user.id)); // личная комната
     if (user.role === 'admin') socket.join(rooms.admins);
 
+    const returned = leaveTimers.has(user.id); // вернулся в течение периода ожидания
+    clearTimeout(leaveTimers.get(user.id));
+    leaveTimers.delete(user.id);
+
     const entry = online.get(user.id) || { ...user, sockets: 0, since: new Date() };
     entry.sockets += 1;
     online.set(user.id, entry);
-    // уведомляем остальных, только если это первая вкладка пользователя
-    if (entry.sockets === 1) socket.broadcast.emit('presence:join', publicUser(user));
+    // уведомляем остальных, только если это первая вкладка и не быстрое переподключение
+    if (entry.sockets === 1 && !returned) socket.broadcast.emit('presence:join', publicUser(user));
   } else {
     guests += 1;
   }
@@ -323,8 +331,17 @@ function onConnection(socket) {
       if (entry) {
         entry.sockets -= 1;
         if (entry.sockets <= 0) {
-          online.delete(user.id);
-          socket.broadcast.emit('presence:leave', publicUser(user)); // закрыл последнюю вкладку
+          // закрыл последнюю вкладку — ждём LEAVE_GRACE_MS: вдруг это просто перезагрузка страницы
+          leaveTimers.set(
+            user.id,
+            setTimeout(() => {
+              leaveTimers.delete(user.id);
+              if (online.get(user.id)?.sockets > 0) return;
+              online.delete(user.id);
+              io.emit('presence:leave', publicUser(user));
+              broadcastOnline();
+            }, LEAVE_GRACE_MS)
+          );
         }
       }
     } else {
