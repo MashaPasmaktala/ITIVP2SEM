@@ -7,6 +7,7 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 const connectDB = require('./db');
 const { initSocket } = require('./socket'); // лаба 7: Socket.IO
+const { requestLogger } = require('./utils/logger'); // лаба 8: логи в папку logs (том Docker)
 
 // Middleware
 const authenticate = require('./middleware/auth');
@@ -32,6 +33,9 @@ if (!process.env.JWT_SECRET) {
   console.error('❌ Не задан JWT_SECRET в .env (скопируйте .env.example в .env)');
   process.exit(1);
 }
+
+app.set('trust proxy', 1); // за nginx (лаба 8): реальный IP клиента — из X-Forwarded-For
+app.use(requestLogger);
 
 // --- CORS И ПАРСЕРЫ ---
 app.use(cors({ origin: CLIENT_URLS, credentials: true })); // credentials — чтобы ходили cookie
@@ -103,7 +107,26 @@ app.use((err, req, res, next) => {
 const server = http.createServer(app);
 initSocket(server, { corsOrigin: CLIENT_URLS });
 
+// Лаба 8: при первом запуске в Docker база пустая — заполняем тестовыми данными
+async function seedIfEmpty() {
+  if (process.env.SEED_IF_EMPTY !== 'true') return;
+  const User = require('./models/User');
+  if ((await User.estimatedDocumentCount()) > 0) return;
+  console.log('🌱 База пустая — заполняю тестовыми данными (SEED_IF_EMPTY=true)');
+  await require('./seed/seed').seedData();
+}
+
+// Корректное завершение: docker stop шлёт SIGTERM — закрываем соединения и выходим
+const shutdown = (signal) => {
+  console.log(`👋 ${signal}: останавливаю сервер...`);
+  server.close(() => mongoose.disconnect().then(() => process.exit(0)));
+  setTimeout(() => process.exit(0), 5000).unref();
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+
 connectDB()
+  .then(seedIfEmpty)
   .then(() => {
     server.listen(PORT, () => {
       console.log(`🚀 Server running on http://localhost:${PORT}`);

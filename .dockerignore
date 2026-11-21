@@ -1,0 +1,20 @@
+# Что не попадает в образ backend (меньше размер, быстрее сборка, без секретов)
+node_modules
+npm-debug.log
+client
+logs
+.git
+.gitignore
+.gitattributes
+.vscode
+.env
+.env.*
+!.env.example
+docs
+*.md
+*.pdf
+*.docx
+requests.http
+Dockerfile
+docker-compose*.yml
+.dockerignore

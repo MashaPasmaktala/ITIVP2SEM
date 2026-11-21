@@ -20,9 +20,8 @@ const inDays = (days, hour = 9, minute = 0) => {
   return d;
 };
 
-async function seed() {
-  await connectDB();
-
+// Заполнить базу (соединение уже должно быть открыто)
+async function seedData() {
   console.log('🧹 Очищаю коллекции...');
   const models = [User, Trip, Booking, Message, Notification];
   await Promise.all(models.map((m) => m.deleteMany({})));
@@ -199,11 +198,22 @@ async function seed() {
     { email: kate.email, role: 'user' },
   ]);
 
+}
+
+// Запуск из консоли: npm run seed
+async function main() {
+  await connectDB();
+  await seedData();
   await mongoose.disconnect();
 }
 
-seed().catch(async (err) => {
-  console.error('❌ Ошибка сидирования:', err.message);
-  await mongoose.disconnect();
-  process.exit(1);
-});
+// Лаба 8: в Docker сервер сам вызывает seedData(), если база пустая (SEED_IF_EMPTY=true)
+module.exports = { seedData };
+
+if (require.main === module) {
+  main().catch(async (err) => {
+    console.error('❌ Ошибка сидирования:', err.message);
+    await mongoose.disconnect();
+    process.exit(1);
+  });
+}

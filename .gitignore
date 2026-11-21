@@ -1,5 +1,4 @@
 node_modules/
-package-lock.json
 .DS_Store
 *.log
 .env
@@ -7,3 +6,4 @@ package-lock.json
 # Отчёты (PDF/DOCX) сдаются в СЭО, в репозиторий не кладём
 *.pdf
 *.docx
+logs/

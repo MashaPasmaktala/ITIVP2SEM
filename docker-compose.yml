@@ -1,27 +1,101 @@
-# MongoDB для разработки: docker compose up -d
+# =====================================================================
+# ЛАБА 8. Всё приложение одной командой:   docker compose up --build
+#   http://localhost        — сайт (nginx + React)
+#   http://localhost:3000   — backend напрямую (API, /health)
+#   http://localhost:8081   — mongo-express (просмотр базы, admin / pass)
+#
+# Только база для разработки (как в лабах 6–7):  docker compose up -d mongo mongo-express
+# Переменные берутся из файла .env рядом (см. .env.example)
+# =====================================================================
+
 services:
+  # ---------- База данных ----------
   mongo:
-    image: mongo:7
+    image: ${MONGO_IMAGE:-mongo:7}
     container_name: blablacar-mongo
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017" # доступ с этого компьютера (Compass, npm run dev), но не из сети
     volumes:
-      - mongo-data:/data/db # данные сохраняются между перезапусками
+      - mongo-data:/data/db # данные переживают пересоздание контейнера
+    networks:
+      - backend-net
+    healthcheck: # «здорова», когда отвечает на ping
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
-  # Веб-интерфейс для просмотра базы: http://localhost:8081 (логин admin / пароль pass)
+  # ---------- Backend: Node.js + Express + Socket.IO ----------
+  backend:
+    build:
+      context: .
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+    image: blablacar-backend
+    container_name: blablacar-backend
+    restart: unless-stopped
+    environment:
+      # Внутри Docker база доступна по имени сервиса «mongo», а не localhost
+      MONGO_URI: mongodb://mongo:27017/blablacar
+      JWT_SECRET: ${JWT_SECRET:?Создайте .env из .env.example (нужен JWT_SECRET)}
+      PORT: 3000
+      CLIENT_URL: http://localhost,http://localhost:${FRONTEND_PORT:-80},http://127.0.0.1
+      SEED_IF_EMPTY: "true" # первый запуск — заполнить базу тестовыми данными
+      TZ: Europe/Minsk
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    volumes:
+      - backend-logs:/app/logs # том для логов (logs/access.log)
+    depends_on:
+      mongo:
+        condition: service_healthy # ждём, пока MongoDB реально ответит
+    networks:
+      - backend-net
+      - frontend-net
+
+  # ---------- Frontend: React (сборка) + nginx (reverse proxy) ----------
+  frontend:
+    build:
+      context: ./client
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+        VITE_API_URL: /api
+    image: blablacar-frontend
+    container_name: blablacar-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - frontend-net # к базе доступа нет — только к backend
+
+  # ---------- Веб-интерфейс к базе ----------
   mongo-express:
-    image: mongo-express:1.0.2
+    image: ${MONGO_EXPRESS_IMAGE:-mongo-express:1.0.2}
     container_name: blablacar-mongo-express
     restart: unless-stopped
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       ME_CONFIG_MONGODB_URL: mongodb://mongo:27017/
       ME_CONFIG_BASICAUTH_USERNAME: admin
       ME_CONFIG_BASICAUTH_PASSWORD: pass
     depends_on:
-      - mongo
+      mongo:
+        condition: service_healthy
+    networks:
+      - backend-net
+
+# Изоляция сетей: frontend (nginx) видит только backend; mongo и mongo-express — только в backend-net
+networks:
+  frontend-net:
+  backend-net:
 
 volumes:
   mongo-data:
+  backend-logs:
